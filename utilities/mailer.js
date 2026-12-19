@@ -1,9 +1,15 @@
 const nodemailer = require("nodemailer");
 const { decrypt } = require("./index");
 
+// Fail fast instead of nodemailer's 2-minute default: a host that blocks
+// outbound SMTP (e.g. Railway below the Pro plan) otherwise holds every
+// request that sends mail open until it times out.
+const SMTP_TIMEOUTS = { connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 20000 };
+
 const buildMailTransporter = (settings, decryptedPassword) => {
   if (settings.mailType === 1) {
     return nodemailer.createTransport({
+      ...SMTP_TIMEOUTS,
       service: "gmail",
       auth: {
         user: settings.email,
@@ -12,6 +18,7 @@ const buildMailTransporter = (settings, decryptedPassword) => {
     });
   }
   return nodemailer.createTransport({
+    ...SMTP_TIMEOUTS,
     host: settings.smtpAddress,
     port: Number(settings.portNumber),
     secure: Boolean(settings.isEnableSSL),

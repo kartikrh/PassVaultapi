@@ -41,8 +41,8 @@ const findClientByGoogleIdQuery = async (googleId, fastify) => {
 const findClientByEmailQuery = async (email, fastify) => {
   try {
     const result = await fastify.db.query(
-      `SELECT ${CLIENT_SELECT_COLUMNS} FROM "tblClient" WHERE "wrEmail" = $1 AND "wrIsDeleted" = false`,
-      { type: fastify.db.QueryTypes.SELECT, bind: [email] }
+      `SELECT ${CLIENT_SELECT_COLUMNS} FROM "tblClient" WHERE lower("wrEmail") = lower($1) AND "wrIsDeleted" = false`,
+      { type: fastify.db.QueryTypes.SELECT, bind: [String(email).trim()] }
     );
     return result[0] || null;
   } catch (err) {

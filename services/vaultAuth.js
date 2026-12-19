@@ -331,6 +331,18 @@ const verifyPurposeToken = (token, purpose) => {
 
 const clientAppUrl = () => getConfigValue(configConstants.VAULT_CLIENT_APP_URL) || "";
 
+// Base URL for links mailed to a client (verify-email, reset-password). The
+// White Label domain the request came from wins over the VAULTCLIENTAPPURL
+// config: that config is one global value, so every emailed link pointed at
+// whatever it was last set to (e.g. http://localhost:3001 on the deployed
+// API). Only a domain stored in tblWhitelabel is used -- the request's own
+// Origin is never echoed into the link -- so a forged Origin header can't
+// make the API mail out a link to someone else's site.
+const clientLinkBaseUrl = (request) => {
+  const whitelabel = resolveWhitelabelFromRequest(request);
+  return String(whitelabel?.domain || clientAppUrl()).replace(/\/+$/, "");
+};
+
 // Matches the client's own domain-matching logic (see passvault-client's
 // pickWhitelabel) so a client is tagged with the same White Label their
 // frontend resolved -- without requiring the frontend to pass an id.
@@ -763,7 +775,7 @@ const registerService = async (request, fastify) => {
   );
 
   const verifyToken = generatePurposeToken(client.clientId, "verify-email", "1d");
-  const verifyUrl = `${clientAppUrl()}/verify-email?token=${verifyToken}`;
+  const verifyUrl = `${clientLinkBaseUrl(request)}/verify-email?token=${verifyToken}`;
   const { browser, device } = describeDevice(deviceInfoJson);
 
   // Prefers the admin-configured Welcome template (Template screen, Email >
@@ -995,7 +1007,7 @@ const loginService = async (request, fastify) => {
 // POST /vault/auth/forgotPassword -- always responds the same way whether or
 // not the email exists, so the endpoint can't be used to enumerate accounts.
 const forgotPasswordService = async (request, fastify) => {
-  const { email } = request.body || {};
+  const email = typeof request.body?.email === "string" ? request.body.email.trim() : "";
   if (!email) {
     throw new Error("email is required");
   }
@@ -1003,14 +1015,22 @@ const forgotPasswordService = async (request, fastify) => {
   const client = await findClientByEmailQuery(email, fastify);
   if (client) {
     const resetToken = generatePurposeToken(client.clientId, "reset-password", "1h");
-    const resetUrl = `${clientAppUrl()}/reset-password?token=${resetToken}`;
+    const resetUrl = `${clientLinkBaseUrl(request)}/reset-password?token=${resetToken}`;
 
-    await sendMail({
-      to: email,
-      subject: "Reset your PassVault password",
-      text: `We received a request to reset your PassVault password. Reset it here:\n${resetUrl}\n\nThis link expires in 1 hour. If you didn't request this, you can ignore this email.`,
-      mailSettingId: getWhitelabelMailSettingId(client.whitelabelId),
-    });
+    try {
+      await sendMail({
+        to: client.email,
+        subject: "Reset your PassVault password",
+        text: `We received a request to reset your PassVault password. Reset it here:\n${resetUrl}\n\nThis link expires in 1 hour. If you didn't request this, you can ignore this email.`,
+        mailSettingId: getWhitelabelMailSettingId(client.whitelabelId),
+      });
+    } catch (err) {
+      // Logged, not thrown: this only fails for an email that has an
+      // account, so surfacing it would let the endpoint enumerate accounts.
+      // tblErrorLogs keeps the real SMTP error for whoever investigates.
+      errorLogger(fastify, err.message, "forgotPasswordService sendMail -> services/vaultAuth.js", request);
+      return { sent: true };
+    }
 
     await insertClientActivityLogQuery(
       {

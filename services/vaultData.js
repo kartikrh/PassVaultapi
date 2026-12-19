@@ -175,4 +175,4 @@ const putVaultDataService = async (request, fastify) => {
   return { revisionId: result.headRevisionId };
 };
 
-module.exports = { getVaultDataService, putVaultDataService };
+module.exports = { getVaultDataService, putVaultDataService, getDriveAccessTokenForClient };
