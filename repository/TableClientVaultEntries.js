@@ -108,7 +108,38 @@ const moveEntriesToArchiveByClientQuery = async (clientId, deletedClientId, fast
   }
 };
 
+const countAllActiveEntriesQuery = async (clientId, fastify) => {
+  try {
+    const result = await fastify.db.query(
+      `SELECT COUNT(*)::int as "count" FROM "tblClientVaultEntries"
+       WHERE "wrClientId" = $1 AND "wrIsDeleted" = false`,
+      { type: fastify.db.QueryTypes.SELECT, bind: [clientId] }
+    );
+    return result[0]?.count || 0;
+  } catch (err) {
+    errorLogger(fastify, err.message, "DB ERROR --> repository/TableClientVaultEntries/countAllActiveEntriesQuery");
+    throw new Error(err.message);
+  }
+};
+
+// Reset Vault (services/vaultKey.js resetVaultService): every entry is gone
+// with the Drive files, so free the plan quota they held.
+const softDeleteAllEntriesByClientQuery = async (clientId, fastify, transaction) => {
+  try {
+    return await fastify.db.query(
+      `UPDATE "tblClientVaultEntries" SET "wrIsDeleted" = true, "wrUpdatedAt" = now()
+       WHERE "wrClientId" = $1 AND "wrIsDeleted" = false`,
+      { type: fastify.db.QueryTypes.UPDATE, bind: [clientId], transaction }
+    );
+  } catch (err) {
+    errorLogger(fastify, err.message, "DB ERROR --> repository/TableClientVaultEntries/softDeleteAllEntriesByClientQuery");
+    throw new Error(err.message);
+  }
+};
+
 module.exports = {
+  countAllActiveEntriesQuery,
+  softDeleteAllEntriesByClientQuery,
   isActiveEntryQuery,
   countActiveEntriesByTypeQuery,
   upsertEntryQuery,
